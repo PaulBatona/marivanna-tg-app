@@ -1,0 +1,96 @@
+{
+  "version": 2,
+  "categories": [
+    {
+      "code": "hookah",
+      "name": "Кальяны",
+      "sort_order": 10,
+      "items": [
+        { "name": "Mix (лёгкий, средний)", "price_rub": 1450, "kind": "hookah" },
+        { "name": "Забивка своего MIX", "price_rub": 1200, "kind": "hookah" },
+        { "name": "Mix (тяжёлый)", "price_rub": 1550, "kind": "hookah" },
+        { "name": "Замена чаши (перезабивка)", "price_rub": 1200, "kind": "hookah" }
+      ]
+    },
+    {
+      "code": "tea_coffee",
+      "name": "Чай/кофе",
+      "sort_order": 20,
+      "items": [
+        { "name": "Чай", "price_rub": 400 },
+        { "name": "Кофе", "price_rub": 250 }
+      ]
+    },
+    {
+      "code": "drinks",
+      "name": "Напитки",
+      "sort_order": 30,
+      "items": [
+        { "name": "Пиво светлое (0,5)", "price_rub": 350 },
+        { "name": "Пиво тёмное (0,5)", "price_rub": 380 },
+        { "name": "Пиво нефильтрованное (0,5)", "price_rub": 380 },
+        { "name": "Сидр (0,5)", "price_rub": 400 },
+        { "name": "Вино красное (бокал)", "price_rub": 450 },
+        { "name": "Вино белое (бокал)", "price_rub": 450 },
+        { "name": "Вино розовое (бокал)", "price_rub": 450 },
+        { "name": "Вино красное (бутылка)", "price_rub": 2500 },
+        { "name": "Вино белое (бутылка)", "price_rub": 2500 },
+        { "name": "Шампанское (бокал)", "price_rub": 500 },
+        { "name": "Шампанское (бутылка)", "price_rub": 3200 },
+        { "name": "Б/а коктейль «Мохито»", "price_rub": 450 },
+        { "name": "Б/а коктейль «Пина колада»", "price_rub": 450 },
+        { "name": "Б/а коктейль «Ягодный»", "price_rub": 450 },
+        { "name": "Лимонад", "price_rub": 250 }
+      ]
+    },
+    {
+      "code": "snacks",
+      "name": "Снеки",
+      "sort_order": 40,
+      "items": [
+        { "name": "Чипсы", "price_rub": 200 },
+        { "name": "Орешки", "price_rub": 150 },
+        { "name": "Гренки", "price_rub": 150 },
+        { "name": "Сладкая тарелка", "price_rub": 500 }
+      ]
+    },
+    {
+      "code": "extra",
+      "name": "Дополнительно",
+      "sort_order": 50,
+      "items": [
+        { "name": "Пробковый сбор (вино)", "price_rub": 0, "is_active": false },
+        { "name": "Пробковый сбор (шампанское)", "price_rub": 0, "is_active": false },
+        { "name": "Пробковый сбор (крепкий алкоголь)", "price_rub": 0, "is_active": false },
+        { "name": "Пробковый сбор (пиво)", "price_rub": 0, "is_active": false },
+        { "name": "Пробковый сбор (торт)", "price_rub": 0, "is_active": false },
+        { "name": "Пробковый сбор (прочее)", "price_rub": 0, "is_active": false }
+      ]
+    },
+    {
+      "code": "corkage",
+      "name": "Пробковый сбор",
+      "sort_order": 60,
+      "items": [{ "name": "Пробковый сбор", "price_rub": 0, "is_active": false }]
+    },
+    {
+      "code": "ps5",
+      "name": "PS5",
+      "sort_order": 70,
+      "items": [{ "name": "PS5 (час)", "price_rub": 300, "kind": "service" }]
+    },
+    {
+      "code": "service",
+      "name": "Служебное",
+      "sort_order": 80,
+      "items": [
+        {
+          "name": "Бой посуды",
+          "price_rub": 0,
+          "kind": "service",
+          "price_type": "manual"
+        }
+      ]
+    }
+  ]
+}

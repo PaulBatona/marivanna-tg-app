@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796629388004,
+      "tag": "0000_noisy_christian_walker",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796630994742,
+      "tag": "0001_elite_toad",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796632110602,
+      "tag": "0002_deep_klaw",
+      "breakpoints": true
+    }
+  ]
+}

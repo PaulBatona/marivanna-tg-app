@@ -1,0 +1,33 @@
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: marivanna
+      POSTGRES_PASSWORD: marivanna
+      POSTGRES_DB: marivanna
+      TZ: Europe/Moscow
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U marivanna -d marivanna"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    ports:
+      - "5432:5432"
+
+  bot:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://marivanna:marivanna@db:5432/marivanna
+    depends_on:
+      db:
+        condition: service_healthy
+    command: sh -c "bun run db:migrate && bun run seed && bun run start"
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+
+volumes:
+  pgdata:

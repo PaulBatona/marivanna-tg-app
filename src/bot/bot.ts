@@ -1,0 +1,67 @@
+import { Bot } from 'grammy';
+import type { Logger } from 'pino';
+import { parseAdminIds } from '../config/env';
+import type { Env } from '../config/env';
+import { DomainError } from '../core/errors';
+import type { Db } from '../db/client';
+import type { AppContext } from './context';
+import { registerCartHandlers } from './handlers/cart';
+import { registerMenuHandlers } from './handlers/menu';
+import { registerOrderHandlers } from './handlers/order';
+import { registerStaffHandlers } from './handlers/staff';
+import { registerStartHandlers } from './handlers/start';
+import { clientReplyKeyboard } from './keyboards/client';
+import { rateLimitMiddleware } from './middlewares/rateLimit';
+import { userMiddleware } from './middlewares/user';
+import { texts } from './texts';
+
+export function createBot(env: Env, db: Db, logger: Logger): Bot<AppContext> {
+  const bot = new Bot<AppContext>(env.BOT_TOKEN);
+
+  bot.catch(async (botError) => {
+    const { ctx, error } = botError;
+
+    if (error instanceof DomainError) {
+      try {
+        if (ctx.callbackQuery) {
+          await ctx.answerCallbackQuery({ text: error.userMessage, show_alert: true });
+        } else {
+          await ctx.reply(error.userMessage);
+        }
+      } catch {
+        // пользователь мог закрыть чат или кнопка уже отвечена
+      }
+      return;
+    }
+
+    logger.error(
+      { err: error, updateId: ctx.update.update_id, userId: ctx.from?.id },
+      'Ошибка обработки апдейта',
+    );
+
+    try {
+      if (ctx.callbackQuery) {
+        await ctx.answerCallbackQuery({ text: texts.error });
+      } else {
+        await ctx.reply(texts.error);
+      }
+    } catch {
+      // игнорируем ошибки отправки
+    }
+  });
+
+  bot.use(userMiddleware(db, new Set(parseAdminIds(env.ADMIN_TELEGRAM_IDS))));
+  bot.use(rateLimitMiddleware());
+
+  registerStartHandlers(bot, db);
+  registerMenuHandlers(bot, db);
+  registerCartHandlers(bot, db);
+  registerOrderHandlers(bot, db, env, logger);
+  registerStaffHandlers(bot, db, logger);
+
+  bot.on('message:text', async (ctx) => {
+    await ctx.reply(texts.hint, { reply_markup: clientReplyKeyboard() });
+  });
+
+  return bot;
+}
