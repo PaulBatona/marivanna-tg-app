@@ -9,9 +9,19 @@ import {
   cancelOrder,
   confirmOrder,
   createOrderFromCart,
+  createServiceOrder,
   removeOrderItem,
 } from '../src/core/services/orderService';
-import { bills, menuCategories, menuItems, orders, sessionMembers } from '../src/db/schema';
+import { getBillSummary, payBill, requestBill } from '../src/core/services/billService';
+import {
+  auditLog,
+  bills,
+  menuCategories,
+  menuItems,
+  orders,
+  sessionMembers,
+  tableSessions,
+} from '../src/db/schema';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -22,6 +32,7 @@ describe.skipIf(!databaseUrl)('сессии стола и корзина (Postgr
   let teaId = 0;
   let hookahId = 0;
   let serviceId = 0;
+  let ps5Id = 0;
   let telegramId = 900_000_000;
 
   beforeAll(async () => {
@@ -49,12 +60,21 @@ describe.skipIf(!databaseUrl)('сессии стола и корзина (Postgr
           isVisibleToClient: false,
           sortOrder: 30,
         },
+        {
+          categoryId,
+          name: 'PS5 тест (час)',
+          priceRub: 300,
+          kind: 'service',
+          isVisibleToClient: false,
+          sortOrder: 40,
+        },
       ])
       .returning({ id: menuItems.id, name: menuItems.name });
 
     teaId = items.find((item) => item.name === 'Чай тест')?.id ?? 0;
     hookahId = items.find((item) => item.name === 'Кальян тест')?.id ?? 0;
     serviceId = items.find((item) => item.name === 'Бой тест')?.id ?? 0;
+    ps5Id = items.find((item) => item.name === 'PS5 тест (час)')?.id ?? 0;
   });
 
   beforeEach(async () => {
@@ -292,5 +312,141 @@ describe.skipIf(!databaseUrl)('сессии стола и корзина (Postgr
     const cart = await getCart(db, session.id);
     expect(cart.linesCount).toBe(0);
     expect(cart.totalRub).toBe(0);
+  });
+
+  it('запрос счёта: детализация, напоминание не чаще раза в 2 минуты', async () => {
+    const guest = await makeUser();
+    const { session } = await joinTable(db, guest.id, 3);
+    await addItem(db, session.id, guest.id, teaId);
+
+    const { order } = await createOrderFromCart(db, session.id, guest.id);
+    await confirmOrder(db, order.id, guest.id);
+
+    const first = await requestBill(db, session.id, guest.id);
+    expect(first.outcome).toBe('created');
+    expect(first.summary.status).toBe('payment_requested');
+    expect(first.summary.totalRub).toBe(400);
+    expect(first.summary.lines).toHaveLength(1);
+
+    const second = await requestBill(db, session.id, guest.id);
+    expect(second.outcome).toBe('already_requested');
+
+    await db.execute(sql`
+      UPDATE bills SET requested_at = now() - interval '5 minutes' WHERE session_id = ${session.id}
+    `);
+    const third = await requestBill(db, session.id, guest.id);
+    expect(third.outcome).toBe('reminder');
+    expect(third.summary.billId).toBe(first.summary.billId);
+  });
+
+  it('пустой стол не выставляет счёт', async () => {
+    const guest = await makeUser();
+    const { session } = await joinTable(db, guest.id, 1);
+
+    await expect(requestBill(db, session.id, guest.id)).rejects.toBeInstanceOf(DomainError);
+  });
+
+  it('оплата счёта закрывает сессию, очищает корзину и отпускает гостей', async () => {
+    const guest = await makeUser();
+    const { session } = await joinTable(db, guest.id, 5);
+    await addItem(db, session.id, guest.id, teaId);
+
+    const { order } = await createOrderFromCart(db, session.id, guest.id);
+    await confirmOrder(db, order.id, guest.id);
+    const { summary } = await requestBill(db, session.id, guest.id);
+    if (summary.billId === null) {
+      throw new Error('счёт не создан');
+    }
+
+    await addItem(db, session.id, guest.id, hookahId);
+
+    const paid = await payBill(db, summary.billId, guest.id);
+    expect(paid.summary.status).toBe('paid');
+    expect(paid.guestTelegramIds).toEqual([guest.telegramId]);
+
+    const [sessionRow] = await db
+      .select()
+      .from(tableSessions)
+      .where(eq(tableSessions.id, session.id));
+    expect(sessionRow?.status).toBe('closed');
+    expect(sessionRow?.closeReason).toBe('paid');
+
+    expect((await getCart(db, session.id)).linesCount).toBe(0);
+    expect(await findActiveSession(db, guest.id)).toBeNull();
+
+    await expect(payBill(db, summary.billId, guest.id)).rejects.toBeInstanceOf(DomainError);
+  });
+
+  it('после оплаты счёта заказ нельзя подтвердить', async () => {
+    const guest = await makeUser();
+    const { session } = await joinTable(db, guest.id, 6);
+    await addItem(db, session.id, guest.id, teaId);
+
+    const first = await createOrderFromCart(db, session.id, guest.id);
+    await confirmOrder(db, first.order.id, guest.id);
+
+    await addItem(db, session.id, guest.id, hookahId);
+    const second = await createOrderFromCart(db, session.id, guest.id);
+
+    const { summary } = await requestBill(db, session.id, guest.id);
+    if (summary.billId === null) {
+      throw new Error('счёт не создан');
+    }
+    await payBill(db, summary.billId, guest.id);
+
+    await expect(confirmOrder(db, second.order.id, guest.id)).rejects.toBeInstanceOf(DomainError);
+  });
+
+  it('бой посуды создаёт подтверждённый служебный заказ и попадает в счёт', async () => {
+    const guest = await makeUser();
+    const { session } = await joinTable(db, guest.id, 4);
+
+    const order = await createServiceOrder(db, {
+      sessionId: session.id,
+      menuItemId: serviceId,
+      staffUserId: guest.id,
+      amountRub: 1500,
+    });
+
+    expect(order.origin).toBe('staff');
+    expect(order.status).toBe('confirmed');
+    expect(order.totalRub).toBe(1500);
+    expect(order.items[0]?.source).toBe('staff');
+
+    const summary = await getBillSummary(db, session.id);
+    expect(summary.totalRub).toBe(1500);
+
+    const audit = await db.select().from(auditLog);
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.action).toBe('service_item_added');
+  });
+
+  it('PS5 за 2 часа стоит 600 ₽', async () => {
+    const guest = await makeUser();
+    const { session } = await joinTable(db, guest.id, 2);
+
+    const order = await createServiceOrder(db, {
+      sessionId: session.id,
+      menuItemId: ps5Id,
+      staffUserId: guest.id,
+      quantity: 2,
+    });
+
+    expect(order.totalRub).toBe(600);
+    expect(order.items[0]?.quantity).toBe(2);
+  });
+
+  it('ручная сумма боя посуды ограничена 20 000 ₽', async () => {
+    const guest = await makeUser();
+    const { session } = await joinTable(db, guest.id, 7);
+
+    await expect(
+      createServiceOrder(db, {
+        sessionId: session.id,
+        menuItemId: serviceId,
+        staffUserId: guest.id,
+        amountRub: 20_001,
+      }),
+    ).rejects.toBeInstanceOf(DomainError);
   });
 });

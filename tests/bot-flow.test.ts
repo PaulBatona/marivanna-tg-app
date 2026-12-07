@@ -5,7 +5,17 @@ import { eq, sql } from 'drizzle-orm';
 import { createBot } from '../src/bot/bot';
 import { loadEnv } from '../src/config/env';
 import { createDb } from '../src/db/client';
-import { bills, carts, menuCategories, menuItems, orders, sessionMembers, tableSessions, users } from '../src/db/schema';
+import {
+  auditLog,
+  bills,
+  carts,
+  menuCategories,
+  menuItems,
+  orders,
+  sessionMembers,
+  tableSessions,
+  users,
+} from '../src/db/schema';
 
 const databaseUrl = process.env.DATABASE_URL;
 const logger = pino({ level: 'silent' });
@@ -20,7 +30,6 @@ describe.skipIf(!databaseUrl)('клиентские сценарии бота', 
     BOT_MODE: 'polling',
     DATABASE_URL: databaseUrl ?? '',
     STAFF_CHAT_ID: '-1001234567890',
-    HOOKAH_CHAT_ID: '-1001234567890',
     ADMIN_TELEGRAM_IDS: String(adminTelegramId),
     LOG_LEVEL: 'silent',
     TZ: 'Europe/Moscow',
@@ -35,6 +44,7 @@ describe.skipIf(!databaseUrl)('клиентские сценарии бота', 
   const staffTelegramId = 777_000_222;
   let categoryId = 0;
   let teaId = 0;
+  let serviceItemId = 0;
   let updateId = 1;
 
   bot.api.config.use((_prev, method, payload) => {
@@ -83,12 +93,24 @@ describe.skipIf(!databaseUrl)('клиентские сценарии бота', 
     }
     categoryId = category.id;
 
-    const [tea] = await db
+    const items = await db
       .insert(menuItems)
-      .values({ categoryId, name: 'Чай бот-тест', priceRub: 400, sortOrder: 10 })
-      .returning({ id: menuItems.id });
+      .values([
+        { categoryId, name: 'Чай бот-тест', priceRub: 400, sortOrder: 10 },
+        {
+          categoryId,
+          name: 'Бой бот-тест',
+          priceRub: 0,
+          kind: 'service' as const,
+          priceType: 'manual' as const,
+          isVisibleToClient: false,
+          sortOrder: 20,
+        },
+      ])
+      .returning({ id: menuItems.id, name: menuItems.name });
 
-    teaId = tea?.id ?? 0;
+    teaId = items.find((item) => item.name === 'Чай бот-тест')?.id ?? 0;
+    serviceItemId = items.find((item) => item.name === 'Бой бот-тест')?.id ?? 0;
   });
 
   beforeEach(async () => {
@@ -119,6 +141,24 @@ describe.skipIf(!databaseUrl)('клиентские сценарии бота', 
         date: Math.floor(Date.now() / 1000),
         chat: { id: chatId, type: 'private', first_name: 'Тест' },
         from: { id: chatId, is_bot: false, first_name: 'Тест', username: 'tester' },
+        text,
+        entities: command.startsWith('/')
+          ? [{ type: 'bot_command', offset: 0, length: command.length }]
+          : undefined,
+      },
+    } as Update;
+  }
+
+  function staffMessageUpdate(text: string, fromId: number): Update {
+    updateId += 1;
+    const command = text.split(' ')[0] ?? text;
+    return {
+      update_id: updateId,
+      message: {
+        message_id: updateId,
+        date: Math.floor(Date.now() / 1000),
+        chat: { id: staffChatId, type: 'supergroup', title: 'Персонал' },
+        from: { id: fromId, is_bot: false, first_name: 'Иван', username: 'waiter' },
         text,
         entities: command.startsWith('/')
           ? [{ type: 'bot_command', offset: 0, length: command.length }]
@@ -348,5 +388,114 @@ describe.skipIf(!databaseUrl)('клиентские сценарии бота', 
     const answer = calls.find((call) => call.method === 'answerCallbackQuery');
     expect(answer?.payload.text).toContain('Корзина пуста');
     expect(await db.select().from(orders)).toHaveLength(0);
+  });
+
+  it('запрос счёта клиентом и оплата персоналом закрывают стол', async () => {
+    await bot.handleUpdate(messageUpdate('/start t6'));
+    await bot.handleUpdate(callbackUpdate(`a:${teaId}`));
+    await bot.handleUpdate(callbackUpdate('co'));
+    await bot.handleUpdate(callbackUpdate('cf'));
+
+    const [order] = await db.select().from(orders);
+    const staff = await makeStaff();
+    await bot.handleUpdate(staffCallbackUpdate(`oc:${order?.id ?? 0}`, staff.telegramId));
+
+    calls.length = 0;
+    await bot.handleUpdate(callbackUpdate('b'));
+
+    const [bill] = await db.select().from(bills);
+    expect(bill?.status).toBe('payment_requested');
+    expect(bill?.totalRub).toBe(400);
+
+    const staffBill = calls.find(
+      (call) =>
+        call.method === 'sendMessage' &&
+        Number(call.payload.chat_id) === staffChatId &&
+        String(call.payload.text).includes('запросил счёт'),
+    );
+    expect(staffBill).toBeDefined();
+    expect(inlineData(staffBill as ApiCall)).toContain(`bp:${bill?.id ?? 0}`);
+
+    calls.length = 0;
+    await bot.handleUpdate(
+      staffCallbackUpdate(`bp:${bill?.id ?? 0}`, staff.telegramId),
+    );
+
+    const [paid] = await db.select().from(bills);
+    expect(paid?.status).toBe('paid');
+    expect(paid?.paidAt).not.toBeNull();
+
+    const [closed] = await db.select().from(tableSessions).where(eq(tableSessions.id, order?.sessionId ?? 0));
+    expect(closed?.status).toBe('closed');
+    expect(closed?.closeReason).toBe('paid');
+    expect(await db.select().from(sessionMembers).where(sql`left_at IS NULL`)).toHaveLength(0);
+
+    const closedNote = calls.find(
+      (call) =>
+        call.method === 'sendMessage' &&
+        Number(call.payload.chat_id) === chatId &&
+        String(call.payload.text).includes('Счёт закрыт'),
+    );
+    expect(closedNote).toBeDefined();
+  });
+
+  it('/tables показывает открытые столы со ссылкой на карточку сессии', async () => {
+    await bot.handleUpdate(messageUpdate('/start t4'));
+    const [session] = await db.select().from(tableSessions);
+    const staff = await makeStaff();
+
+    calls.length = 0;
+    await bot.handleUpdate(staffMessageUpdate('/tables', staff.telegramId));
+
+    const tables = lastCall('sendMessage');
+    expect(tables?.payload.text).toContain('Таблица столов');
+    expect(tables?.payload.text).toContain('4 ·');
+    expect(inlineData(tables as ApiCall)).toContain(`sv:${session?.id ?? 0}`);
+
+    await bot.handleUpdate(
+      staffCallbackUpdate(`sv:${session?.id ?? 0}`, staff.telegramId),
+    );
+    expect(lastCall('editMessageText')?.payload.text).toContain('Стол 4 · открыт с');
+  });
+
+  it('бой посуды: сумма через состояние, подтверждение и запись в аудит', async () => {
+    await bot.handleUpdate(messageUpdate('/start t7'));
+    const [session] = await db.select().from(tableSessions);
+    const staff = await makeStaff();
+
+    calls.length = 0;
+    await bot.handleUpdate(
+      staffCallbackUpdate(`sp:${session?.id ?? 0}`, staff.telegramId),
+    );
+    const serviceScreen = lastCall('editMessageText');
+    expect(serviceScreen?.payload.text).toContain('Служебная позиция · Стол 7');
+    expect(inlineData(serviceScreen as ApiCall)).toContain(
+      `spi:${session?.id ?? 0}:${serviceItemId}`,
+    );
+
+    await bot.handleUpdate(
+      staffCallbackUpdate(`spi:${session?.id ?? 0}:${serviceItemId}`, staff.telegramId),
+    );
+    expect(lastCall('editMessageText')?.payload.text).toContain('введите сумму в рублях');
+
+    calls.length = 0;
+    await bot.handleUpdate(staffMessageUpdate('1500', staff.telegramId));
+
+    const confirm = lastCall('sendMessage');
+    expect(confirm?.payload.text).toContain('Бой бот-тест —');
+    expect(confirm?.payload.text).toContain('Подтвердить?');
+    expect(inlineData(confirm as ApiCall)).toContain('spc');
+
+    calls.length = 0;
+    await bot.handleUpdate(staffCallbackUpdate('spc', staff.telegramId));
+
+    const [serviceOrder] = await db.select().from(orders);
+    expect(serviceOrder?.origin).toBe('staff');
+    expect(serviceOrder?.status).toBe('confirmed');
+    expect(serviceOrder?.totalRub).toBe(1500);
+
+    const audit = await db.select().from(auditLog);
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.action).toBe('service_item_added');
   });
 });

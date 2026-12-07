@@ -5,11 +5,14 @@ import type { Env } from '../config/env';
 import { DomainError } from '../core/errors';
 import type { Db } from '../db/client';
 import type { AppContext } from './context';
+import { registerBillHandlers } from './handlers/bill';
 import { registerCartHandlers } from './handlers/cart';
 import { registerMenuHandlers } from './handlers/menu';
 import { registerOrderHandlers } from './handlers/order';
+import { registerServiceHandlers } from './handlers/service';
 import { registerStaffHandlers } from './handlers/staff';
 import { registerStartHandlers } from './handlers/start';
+import { registerTablesHandlers } from './handlers/tables';
 import { clientReplyKeyboard } from './keyboards/client';
 import { rateLimitMiddleware } from './middlewares/rateLimit';
 import { userMiddleware } from './middlewares/user';
@@ -58,6 +61,18 @@ export function createBot(env: Env, db: Db, logger: Logger): Bot<AppContext> {
   registerCartHandlers(bot, db);
   registerOrderHandlers(bot, db, env, logger);
   registerStaffHandlers(bot, db, logger);
+  registerBillHandlers(bot, db, env, logger);
+  registerServiceHandlers(bot, db, logger);
+  registerTablesHandlers(bot, db, logger);
+
+  // Любой callback обязан получить answerCallbackQuery (ТЗ 7.1, 7.12).
+  bot.on('callback_query:data', async (ctx) => {
+    try {
+      await ctx.answerCallbackQuery({ text: texts.staleButton });
+    } catch {
+      // кнопка могла быть уже отвечена
+    }
+  });
 
   bot.on('message:text', async (ctx) => {
     await ctx.reply(texts.hint, { reply_markup: clientReplyKeyboard() });

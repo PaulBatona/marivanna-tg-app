@@ -14,7 +14,6 @@ describe('loadEnv', () => {
       WEBHOOK_URL: '',
       WEBHOOK_SECRET: '',
       STAFF_CHAT_ID: '',
-      HOOKAH_CHAT_ID: '',
       ADMIN_TELEGRAM_IDS: '',
     });
 

@@ -5,7 +5,16 @@ import type { CategoryView, ItemView } from '../../core/services/menuService';
 import { texts } from '../texts';
 
 export function clientReplyKeyboard(): Keyboard {
-  return new Keyboard().text(texts.menuButton).text(texts.cartButton).resized().persistent();
+  return new Keyboard()
+    .text(texts.menuButton)
+    .text(texts.cartButton)
+    .text(texts.billButton)
+    .resized()
+    .persistent();
+}
+
+export function billKeyboard(): InlineKeyboard {
+  return new InlineKeyboard().text(texts.billRefresh, 'b');
 }
 
 export function tableKeyboard(): InlineKeyboard {

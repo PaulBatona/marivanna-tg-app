@@ -48,11 +48,12 @@ export async function sendOrderCards(options: {
     }
   }
 
+  // Чат у официантов и кальянщиков один (STAFF_CHAT_ID): отдельная карточка
+  // кальянщику уходит в тот же чат, без второго сообщения официанту.
   const hookahItems = order.items.filter((item) => item.kind === 'hookah');
-  const hookahChatId = parseChatId(env.HOOKAH_CHAT_ID) ?? staffChatId;
-  if (hookahItems.length > 0 && hookahChatId !== null) {
+  if (hookahItems.length > 0 && staffChatId !== null) {
     try {
-      await api.sendMessage(hookahChatId, renderHookahCard(order));
+      await api.sendMessage(staffChatId, renderHookahCard(order));
     } catch (error) {
       logger.error(
         { err: error, orderId: order.id },

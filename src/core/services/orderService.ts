@@ -1,8 +1,16 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client';
-import { carts, menuItems, orderItems, orders, tableSessions, users } from '../../db/schema';
+import {
+  auditLog,
+  carts,
+  menuItems,
+  orderItems,
+  orders,
+  tableSessions,
+  users,
+} from '../../db/schema';
 import { DomainError } from '../errors';
-import { MAX_ORDER_RUB, formatRub } from '../money';
+import { MAX_MANUAL_RUB, MAX_ORDER_RUB, formatRub } from '../money';
 
 export type OrderStatus = 'pending' | 'confirmed' | 'cancelled';
 export type OrderOrigin = 'client' | 'staff';
@@ -117,6 +125,7 @@ async function refreshBillTotal(exec: Db, sessionId: number): Promise<void> {
     INSERT INTO bills (session_id, status, total_rub)
     VALUES (${sessionId}, 'open', ${total})
     ON CONFLICT (session_id) DO UPDATE SET total_rub = EXCLUDED.total_rub
+    WHERE bills.status <> 'paid'
   `);
 }
 
@@ -145,6 +154,26 @@ async function lockOrder(
     throw new DomainError('Заказ не найден');
   }
   return { status: row.status, sessionId: Number(row.session_id) };
+}
+
+async function getOrderSessionId(exec: Db, orderId: number): Promise<number> {
+  const [row] = await exec
+    .select({ sessionId: orders.sessionId })
+    .from(orders)
+    .where(eq(orders.id, orderId))
+    .limit(1);
+  if (!row) {
+    throw new DomainError('Заказ не найден');
+  }
+  return row.sessionId;
+}
+
+/** Мутаций заказа/счёта вне открытой сессии нет (ТЗ 4.2). */
+async function ensureSessionOpen(exec: Db, sessionId: number): Promise<void> {
+  const session = await lockSession(exec, sessionId);
+  if (session.status !== 'open') {
+    throw new DomainError('Стол уже закрыт');
+  }
 }
 
 /**
@@ -247,6 +276,8 @@ export async function confirmOrder(
   return db.transaction(async (tx) => {
     const exec = tx as unknown as Db;
 
+    const sessionId = await getOrderSessionId(exec, orderId);
+    await ensureSessionOpen(exec, sessionId);
     await lockOrder(exec, orderId);
 
     const [updated] = await exec
@@ -280,6 +311,8 @@ export async function cancelOrder(
   return db.transaction(async (tx) => {
     const exec = tx as unknown as Db;
 
+    const sessionId = await getOrderSessionId(exec, orderId);
+    await ensureSessionOpen(exec, sessionId);
     await lockOrder(exec, orderId);
 
     const [updated] = await exec
@@ -327,6 +360,9 @@ export async function removeOrderItem(
       throw new DomainError('Позиция уже удалена');
     }
 
+    const sessionId = await getOrderSessionId(exec, item.orderId);
+    await ensureSessionOpen(exec, sessionId);
+
     const locked = await lockOrder(exec, item.orderId);
     if (locked.status !== 'pending') {
       throw new DomainError('Заказ уже обработан');
@@ -372,6 +408,9 @@ export async function addOrderItem(
   return db.transaction(async (tx) => {
     const exec = tx as unknown as Db;
 
+    const sessionId = await getOrderSessionId(exec, orderId);
+    await ensureSessionOpen(exec, sessionId);
+
     const locked = await lockOrder(exec, orderId);
     if (locked.status !== 'pending') {
       throw new DomainError('Заказ уже обработан');
@@ -406,6 +445,124 @@ export async function addOrderItem(
     const order = await getOrder(exec, orderId);
     if (!order) {
       throw new Error('Заказ не найден после правки');
+    }
+    return order;
+  });
+}
+
+export type ServiceOrderInput = {
+  sessionId: number;
+  menuItemId: number;
+  staffUserId: number;
+  /** Для price_type='fixed': количество (часы PS5). */
+  quantity?: number;
+  /** Для price_type='manual': сумма в рублях (бой посуды). */
+  amountRub?: number;
+};
+
+/**
+ * Служебная позиция: заказ `origin='staff'` сразу `confirmed` (D-6, ТЗ 7.9).
+ * Ручная сумма ограничена 20 000 ₽, часы PS5 — 1…12.
+ */
+export async function createServiceOrder(
+  db: Db,
+  input: ServiceOrderInput,
+): Promise<OrderView> {
+  return db.transaction(async (tx) => {
+    const exec = tx as unknown as Db;
+
+    const session = await lockSession(exec, input.sessionId);
+    if (session.status !== 'open') {
+      throw new DomainError('Стол уже закрыт');
+    }
+
+    const [item] = await exec
+      .select()
+      .from(menuItems)
+      .where(eq(menuItems.id, input.menuItemId))
+      .limit(1);
+
+    if (!item || !item.isActive || item.kind !== 'service') {
+      throw new DomainError('Позиция недоступна');
+    }
+
+    let priceRub: number;
+    let quantity: number;
+
+    if (item.priceType === 'manual') {
+      const amount = input.amountRub;
+      if (amount === undefined || !Number.isSafeInteger(amount)) {
+        throw new DomainError('Введите сумму в рублях');
+      }
+      if (amount < item.minPriceRub) {
+        throw new DomainError(`Сумма не может быть меньше ${formatRub(item.minPriceRub)}`);
+      }
+      if (amount > MAX_MANUAL_RUB) {
+        throw new DomainError(`Сумма не может превышать ${formatRub(MAX_MANUAL_RUB)}`);
+      }
+      priceRub = amount;
+      quantity = 1;
+    } else {
+      const hours = input.quantity ?? 1;
+      if (!Number.isInteger(hours) || hours < 1 || hours > 12) {
+        throw new DomainError('Количество часов — от 1 до 12');
+      }
+      priceRub = item.priceRub;
+      quantity = hours;
+    }
+
+    const totalRub = priceRub * quantity;
+    if (totalRub > MAX_ORDER_RUB) {
+      throw new DomainError(`Сумма заказа не может превышать ${formatRub(MAX_ORDER_RUB)}`);
+    }
+
+    const now = new Date();
+    const [created] = await exec
+      .insert(orders)
+      .values({
+        sessionId: input.sessionId,
+        createdBy: input.staffUserId,
+        origin: 'staff',
+        status: 'confirmed',
+        totalRub,
+        confirmedAt: now,
+        confirmedBy: input.staffUserId,
+      })
+      .returning({ id: orders.id });
+
+    if (!created) {
+      throw new Error('Не удалось создать служебный заказ');
+    }
+
+    await exec.insert(orderItems).values({
+      orderId: created.id,
+      menuItemId: item.id,
+      nameSnapshot: item.name,
+      quantity,
+      priceRub,
+      source: 'staff',
+    });
+
+    await recalcOrderTotal(exec, created.id);
+    await refreshBillTotal(exec, input.sessionId);
+
+    await exec.insert(auditLog).values({
+      actorId: input.staffUserId,
+      action: 'service_item_added',
+      entity: 'order',
+      entityId: created.id,
+      payload: {
+        session: input.sessionId,
+        item: item.name,
+        menu_item_id: item.id,
+        quantity,
+        amount: totalRub,
+      },
+    });
+
+    const order = await getOrder(exec, created.id);
+    if (!order) {
+      throw new Error('Служебный заказ не найден после создания');
     }
     return order;
   });

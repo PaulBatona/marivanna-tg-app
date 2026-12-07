@@ -11,6 +11,7 @@ import {
   removeOrderItem,
 } from '../../core/services/orderService';
 import type { Db } from '../../db/client';
+import { denyStaff, isStaff } from '../access';
 import type { AppContext } from '../context';
 import { emptyKeyboard } from '../keyboards/client';
 import {
@@ -21,25 +22,11 @@ import {
   staffItemsKeyboard,
 } from '../keyboards/staff';
 import { notifySessionMembers } from '../notify';
+import { refreshTablesView } from '../tablesView';
 import { renderEditOrder, renderOrderCard, texts } from '../texts';
 
-const STAFF_ROLES = new Set(['waiter', 'admin']);
-
-function isStaff(ctx: AppContext): boolean {
-  const role = ctx.appUser?.role;
-  return role !== undefined && STAFF_ROLES.has(role);
-}
-
-async function deny(ctx: AppContext, logger: Logger): Promise<void> {
-  logger.warn(
-    { userId: ctx.from?.id, data: ctx.callbackQuery?.data },
-    'Действие персонала отклонено: нет роли',
-  );
-  try {
-    await ctx.answerCallbackQuery();
-  } catch {
-    // кнопка могла быть уже отвечена
-  }
+function deny(ctx: AppContext, logger: Logger): Promise<void> {
+  return denyStaff(ctx, logger);
 }
 
 export function registerStaffHandlers(bot: Bot<AppContext>, db: Db, logger: Logger): void {
@@ -71,6 +58,7 @@ export function registerStaffHandlers(bot: Bot<AppContext>, db: Db, logger: Logg
       texts.orderConfirmedClient(order.id),
       logger,
     );
+    await refreshTablesView(ctx.api, db, logger, ctx.chat?.id);
   });
 
   bot.callbackQuery(/^or:(\d+)$/, async (ctx) => {
@@ -125,6 +113,7 @@ export function registerStaffHandlers(bot: Bot<AppContext>, db: Db, logger: Logg
       texts.orderCancelledClient(order.id, reason),
       logger,
     );
+    await refreshTablesView(ctx.api, db, logger, ctx.chat?.id);
   });
 
   bot.callbackQuery(/^orm:(\d+)$/, async (ctx) => {

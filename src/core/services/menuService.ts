@@ -86,6 +86,27 @@ export async function getActiveCategories(db: Db): Promise<CategoryView[]> {
     .orderBy(menuCategories.sortOrder, menuCategories.name);
 }
 
+export type ServiceItemView = {
+  id: number;
+  name: string;
+  priceRub: number;
+  priceType: 'fixed' | 'manual';
+};
+
+/** Служебные позиции для персонала (ТЗ 7.9): бой посуды, PS5 и т.п. */
+export async function getServiceItems(db: Db): Promise<ServiceItemView[]> {
+  return db
+    .select({
+      id: menuItems.id,
+      name: menuItems.name,
+      priceRub: menuItems.priceRub,
+      priceType: menuItems.priceType,
+    })
+    .from(menuItems)
+    .where(and(eq(menuItems.isActive, true), eq(menuItems.kind, 'service')))
+    .orderBy(menuItems.sortOrder, menuItems.name);
+}
+
 /** Активные позиции категории без служебных (их добавляют через 7.9). */
 export async function getActiveItems(db: Db, categoryId: number): Promise<ItemView[]> {
   return db

@@ -26,7 +26,6 @@ const botSchema = databaseSchema
     WEBHOOK_URL: optionalUrl,
     WEBHOOK_SECRET: optionalNonEmptyString,
     STAFF_CHAT_ID: optionalNonEmptyString,
-    HOOKAH_CHAT_ID: optionalNonEmptyString,
     ADMIN_TELEGRAM_IDS: z.string().default(''),
     PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   })
