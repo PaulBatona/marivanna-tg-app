@@ -1,5 +1,6 @@
 import { InlineKeyboard } from 'grammy';
 import { formatRub } from '../../core/money';
+import type { CallView } from '../../core/services/callService';
 import type { CategoryView, ItemView, ServiceItemView } from '../../core/services/menuService';
 import type { OrderView } from '../../core/services/orderService';
 import type { SessionCard, TableOverviewRow } from '../../core/services/tablesService';
@@ -63,6 +64,19 @@ export function staffItemsKeyboard(orderId: number, items: ItemView[]): InlineKe
 
 export function billStaffKeyboard(billId: number): InlineKeyboard {
   return new InlineKeyboard().text(texts.staffPayButton, `bp:${billId}`);
+}
+
+/** Кнопки вызова (ТЗ 7.7): «Принял» и «Готово»; закрытый вызов — без кнопок. */
+export function callKeyboard(call: CallView): InlineKeyboard | undefined {
+  if (call.status === 'resolved') {
+    return undefined;
+  }
+  const keyboard = new InlineKeyboard();
+  if (call.status === 'pending') {
+    keyboard.text(texts.callAcceptButton, `ack:${call.id}`);
+  }
+  keyboard.text(texts.callDoneButton, `res:${call.id}`);
+  return keyboard;
 }
 
 export function serviceItemsKeyboard(

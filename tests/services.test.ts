@@ -14,13 +14,31 @@ import {
 } from '../src/core/services/orderService';
 import { getBillSummary, payBill, requestBill } from '../src/core/services/billService';
 import {
+  acknowledgeCall,
+  createCall,
+  resolveCall,
+} from '../src/core/services/callService';
+import {
+  createStaffInvite,
+  forceCloseSession,
+  listAuditLog,
+  redeemStaffInvite,
+  revokeStaffRole,
+  setMenuItemActive,
+  setMenuItemPrice,
+} from '../src/core/services/staffService';
+import { runCleanup } from '../src/jobs/cleanup';
+import {
   auditLog,
   bills,
+  carts,
   menuCategories,
   menuItems,
   orders,
   sessionMembers,
+  staffCalls,
   tableSessions,
+  users,
 } from '../src/db/schema';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -448,5 +466,170 @@ describe.skipIf(!databaseUrl)('сессии стола и корзина (Postgr
         amountRub: 20_001,
       }),
     ).rejects.toBeInstanceOf(DomainError);
+  });
+
+  it('повторный вызов не создаёт дубль, «Принял» и «Готово» идемпотентны', async () => {
+    const guest = await makeUser();
+    const { session } = await joinTable(db, guest.id, 1);
+
+    const first = await createCall(db, session.id, guest.id, 'waiter');
+    const second = await createCall(db, session.id, guest.id, 'waiter');
+
+    expect(first.created).toBe(true);
+    expect(second.created).toBe(false);
+    expect(second.call.id).toBe(first.call.id);
+
+    const accepted = await acknowledgeCall(db, first.call.id, guest.id);
+    expect(accepted.status).toBe('acknowledged');
+    await expect(acknowledgeCall(db, first.call.id, guest.id)).rejects.toBeInstanceOf(DomainError);
+
+    const done = await resolveCall(db, first.call.id, guest.id);
+    expect(done.status).toBe('resolved');
+    await expect(resolveCall(db, first.call.id, guest.id)).rejects.toBeInstanceOf(DomainError);
+  });
+
+  it('вызов закрывается вместе с сессией при оплате счёта', async () => {
+    const guest = await makeUser();
+    const { session } = await joinTable(db, guest.id, 2);
+    await addItem(db, session.id, guest.id, teaId);
+    await createOrderFromCart(db, session.id, guest.id);
+    await db.update(orders).set({ status: 'confirmed' }).where(eq(orders.sessionId, session.id));
+    await createCall(db, session.id, guest.id, 'hookah_master');
+
+    const { summary } = await requestBill(db, session.id, guest.id);
+    if (summary.billId === null) {
+      throw new Error('счёт не создан');
+    }
+    await payBill(db, summary.billId, guest.id);
+
+    const calls = await db.select().from(staffCalls).where(eq(staffCalls.sessionId, session.id));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.status).toBe('resolved');
+  });
+
+  it('инвайт одноразовый: роль выдаётся и код больше не работает', async () => {
+    const guest = await makeUser();
+    const invite = await createStaffInvite(db, {
+      role: 'waiter',
+      createdBy: guest.id,
+      ttlMs: 60 * 60_000,
+    });
+
+    const updated = await redeemStaffInvite(db, invite.code, guest.id);
+    expect(updated.role).toBe('waiter');
+
+    const audit = await db.select().from(auditLog);
+    expect(audit.map((row) => row.action)).toEqual(
+      expect.arrayContaining(['staff_invite_created', 'role_granted']),
+    );
+
+    const another = await makeUser();
+    await expect(redeemStaffInvite(db, invite.code, another.id)).rejects.toBeInstanceOf(
+      DomainError,
+    );
+  });
+
+  it('истёкший инвайт не выдаёт роль', async () => {
+    const guest = await makeUser();
+    const invite = await createStaffInvite(db, {
+      role: 'hookah_master',
+      createdBy: guest.id,
+      ttlMs: -1000,
+    });
+
+    await expect(redeemStaffInvite(db, invite.code, guest.id)).rejects.toBeInstanceOf(DomainError);
+  });
+
+  it('/revoke возвращает клиента и не даёт снять роль с себя', async () => {
+    const admin = await makeUser();
+    const waiter = await makeUser();
+    await db.update(users).set({ role: 'admin' }).where(eq(users.id, admin.id));
+    await db.update(users).set({ role: 'waiter' }).where(eq(users.id, waiter.id));
+
+    const revoked = await revokeStaffRole(db, waiter.telegramId, admin.id);
+    expect(revoked.role).toBe('client');
+
+    await expect(revokeStaffRole(db, admin.telegramId, admin.id)).rejects.toBeInstanceOf(
+      DomainError,
+    );
+  });
+
+  it('стоп-лист скрывает позицию, цена меняется и оба действия в аудите', async () => {
+    const guest = await makeUser();
+
+    const hidden = await setMenuItemActive(db, teaId, false, guest.id);
+    expect(hidden.isActive).toBe(false);
+
+    const price = await setMenuItemPrice(db, teaId, 500, guest.id);
+    expect(price.priceRub).toBe(500);
+
+    const entries = await listAuditLog(db, 10);
+    expect(entries.map((entry) => entry.action)).toEqual(
+      expect.arrayContaining(['menu_item_activity', 'menu_item_price']),
+    );
+
+    await setMenuItemActive(db, teaId, true, guest.id);
+    await setMenuItemPrice(db, teaId, 400, guest.id);
+  });
+
+  it('/close принудительно закрывает стол и помечает счёт оплаченным', async () => {
+    const guest = await makeUser();
+    const { session } = await joinTable(db, guest.id, 3);
+    await addItem(db, session.id, guest.id, hookahId);
+    const order = await createOrderFromCart(db, session.id, guest.id);
+    await confirmOrder(db, order.order.id, guest.id);
+
+    const closed = await forceCloseSession(db, 3, guest.id);
+    expect(closed.guestTelegramIds).toEqual([guest.telegramId]);
+
+    const [sessionRow] = await db
+      .select()
+      .from(tableSessions)
+      .where(eq(tableSessions.id, session.id));
+    expect(sessionRow?.status).toBe('closed');
+    expect(sessionRow?.closeReason).toBe('force');
+
+    const [bill] = await db.select().from(bills).where(eq(bills.sessionId, session.id));
+    expect(bill?.status).toBe('paid');
+    expect(bill?.totalRub).toBe(1450);
+
+    expect(await findActiveSession(db, guest.id)).toBeNull();
+    await expect(forceCloseSession(db, 3, guest.id)).rejects.toBeInstanceOf(DomainError);
+  });
+
+  it('ночной джоб закрывает сессии старше 12 часов и чистит вызовы', async () => {
+    const guest = await makeUser();
+    const { session } = await joinTable(db, guest.id, 5);
+    await addItem(db, session.id, guest.id, teaId);
+    await createCall(db, session.id, guest.id, 'waiter');
+
+    const old = new Date(Date.now() - 13 * 60 * 60_000);
+    await db.update(tableSessions).set({ openedAt: old }).where(eq(tableSessions.id, session.id));
+
+    const result = await runCleanup(db);
+    expect(result.closedSessions).toBe(1);
+    expect(result.resolvedCalls).toBe(1);
+
+    const [sessionRow] = await db
+      .select()
+      .from(tableSessions)
+      .where(eq(tableSessions.id, session.id));
+    expect(sessionRow?.status).toBe('closed');
+    expect(sessionRow?.closeReason).toBe('auto');
+    expect(await findActiveSession(db, guest.id)).toBeNull();
+    expect(await db.select().from(carts).where(eq(carts.sessionId, session.id))).toHaveLength(0);
+  });
+
+  it('аудит отдаёт последние записи первыми', async () => {
+    const guest = await makeUser();
+
+    await setMenuItemPrice(db, teaId, 410, guest.id);
+    await setMenuItemPrice(db, teaId, 420, guest.id);
+
+    const entries = await listAuditLog(db, 2);
+    expect(entries).toHaveLength(2);
+    expect(entries[0]?.id).toBeGreaterThan(entries[1]?.id ?? 0);
+
+    await setMenuItemPrice(db, teaId, 400, guest.id);
   });
 });

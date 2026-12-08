@@ -10,6 +10,7 @@ import {
   users,
 } from '../../db/schema';
 import { DomainError } from '../errors';
+import { closeSessionCalls } from './callService';
 
 export type BillStatus = 'open' | 'payment_requested' | 'paid';
 
@@ -241,6 +242,9 @@ export async function payBill(
       .where(and(eq(sessionMembers.sessionId, bill.sessionId), isNull(sessionMembers.leftAt)));
 
     await exec.delete(carts).where(eq(carts.sessionId, bill.sessionId));
+
+    // Вызовы закрываются вместе с сессией (ТЗ 7.7).
+    await closeSessionCalls(exec, bill.sessionId);
 
     await exec.execute(sql`
       UPDATE bills SET total_rub = (

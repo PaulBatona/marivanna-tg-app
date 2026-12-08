@@ -1,8 +1,10 @@
 import { formatRub } from '../core/money';
 import type { Cart, CartLine } from '../core/services/cartService';
 import type { BillSummary } from '../core/services/billService';
-import type { OrderView } from '../core/services/orderService';
+import type { CallType, CallView } from '../core/services/callService';
+import type { OrderView, SessionOrdersView } from '../core/services/orderService';
 import type { SessionCard, TableOverviewRow } from '../core/services/tablesService';
+import type { AuditEntry } from '../core/services/staffService';
 import { moscowTime } from '../core/time';
 
 export const texts = {
@@ -19,11 +21,15 @@ export const texts = {
   total: (cart: Cart) => `Итого: ${formatRub(cart.totalRub)}`,
   needTable: 'Сначала выберите стол',
   categoryUnavailable: 'Категория недоступна',
-  hint: 'Пользуйтесь кнопками ниже: 🍃 Меню или 🛒 Корзина.',
+  hint:
+    'Пользуйтесь кнопками ниже: 🍃 Меню, 🛒 Корзина, 📋 Мой заказ, 🔔 Официант или 💨 Кальянщик.',
   error: 'Что-то пошло не так — попробуйте ещё раз',
   noAccess: 'Нет доступа',
   menuButton: '🍃 Меню',
   cartButton: '🛒 Корзина',
+  ordersButton: '📋 Мой заказ',
+  waiterCallButton: '🔔 Официант',
+  hookahCallButton: '💨 Кальянщик',
 
   checkoutTitle: (table: number) => `Проверьте заказ · Стол ${table}`,
   checkoutConfirm: '✅ Подтвердить',
@@ -64,6 +70,10 @@ export const texts = {
     `Ожидают подтверждения: ${count} поз. на ${formatRub(sum)}`,
   billNote: 'Оплата на баре — официант принесёт счёт.',
   billRefresh: '🔄 Обновить',
+  myOrdersTitle: (table: number) => `📋 Мой заказ · Стол ${table}`,
+  myOrdersEmpty: 'Вы ещё ничего не заказывали.',
+  myOrdersEmptyHint: 'Меню — кнопка 🍃 Меню.',
+  myOrdersHint: 'Запросить счёт — кнопка 🧾 Счёт.',
   billClosedClient: 'Счёт закрыт. Спасибо, что были у нас! 🌿',
   staffBillCard: (table: number, total: number) =>
     `🧾 Стол ${table} запросил счёт · Итого: ${formatRub(total)}`,
@@ -93,6 +103,10 @@ export const texts = {
   serviceExpired: 'Кнопка устарела',
   cancelCommandDone: 'Ввод отменён',
 
+  qrUsage: '/qr <номер стола 1…7> — пришлю QR-код для печати',
+  qrCaption: (table: number, link: string) => `QR стола ${table}\n${link}`,
+  qrNoUsername: 'Не удалось определить имя бота — попробуйте позже',
+
   sessionCardTitle: (table: number, openedAt: Date) =>
     `Стол ${table} · открыт с ${moscowTime(openedAt)}`,
   sessionCardEmpty: 'Заказов пока нет',
@@ -101,6 +115,49 @@ export const texts = {
     pending: 'ожидает',
     confirmed: 'подтверждён',
     cancelled: 'отменён',
+  },
+
+  callTitle: (table: number, type: CallType) =>
+    type === 'waiter' ? `🔔 Стол ${table} · вызов официанта` : `💨 Стол ${table} · вызов кальянщика`,
+  callAccepted: (who: string, at: Date) => `Принял: ${who}, ${moscowTime(at)}`,
+  callResolved: (who: string, at: Date) => `Готово: ${who}, ${moscowTime(at)}`,
+  callResolvedSystem: (at: Date) => `Закрыт автоматически: ${moscowTime(at)}`,
+  callAcceptButton: 'Принял',
+  callDoneButton: 'Готово',
+  callAcceptedToast: 'Принято',
+  callDoneToast: 'Вызов закрыт',
+  callWaiterSent: 'Официант вызван 🔔',
+  callHookahSent: 'Кальянщик вызван 💨',
+  callAlreadySent: 'Уже вызван — персонал в курсе',
+
+  adminOnly: 'Команда только для админа',
+  inviteUsage: '/invite <waiter|hookah_master|admin> <срок: 30m, 24h, 7d>',
+  inviteBadRole: 'Роль: waiter, hookah_master или admin',
+  inviteBadTtl: 'Срок: 30m, 24h, 7d (не больше 30d)',
+  inviteCreated: (code: string, role: string, expiresAt: Date) =>
+    `Инвайт для роли «${role}»: ${code}\nДействует до ${moscowTime(expiresAt)}.\n\nПерсоналу: /staff ${code}`,
+  staffUsage: '/staff <код из инвайта>',
+  roleGranted: (role: string) => `Роль выдана: ${role}`,
+  revokeUsage: '/revoke <telegram_id>',
+  roleRevoked: (name: string) => `Роль снята: ${name}. Теперь он клиент.`,
+  stoplistTitle: 'Стоп-лист\n\nВыберите категорию:',
+  stoplistCategoryTitle: (name: string) =>
+    `Стоп-лист · ${name}\n\nТап по позиции скрывает или возвращает её:`,
+  stoplistHidden: (name: string) => `⛔ ${name} скрыта`,
+  stoplistShown: (name: string) => `✅ ${name} снова в меню`,
+  priceUsage: '/price <id позиции> <цена в рублях>',
+  priceUpdated: (name: string, price: number) => `${name}: ${formatRub(price)}`,
+  closeUsage: '/close <номер стола 1…7>',
+  closeDone: (table: number) => `Стол ${table} закрыт принудительно`,
+  closeGuestNotice: (table: number) => `Стол ${table} закрыт администратором. Оплата на баре.`,
+  auditTitle: (count: number) => `Аудит · последние ${count}`,
+  auditEmpty: 'Записей пока нет',
+  auditUsage: '/audit [сколько записей, 1…50]',
+  roleLabels: {
+    client: 'клиент',
+    waiter: 'официант',
+    hookah_master: 'кальянщик',
+    admin: 'админ',
   },
 
   staleButton: 'Кнопка устарела',
@@ -171,6 +228,31 @@ export function renderBill(summary: BillSummary): string {
   return parts.join('\n');
 }
 
+export function renderMyOrders(tableNumber: number, view: SessionOrdersView): string {
+  const parts = [texts.myOrdersTitle(tableNumber), ''];
+  if (view.orders.length === 0) {
+    parts.push(texts.myOrdersEmpty, texts.myOrdersEmptyHint);
+    return parts.join('\n');
+  }
+
+  for (const order of view.orders) {
+    parts.push(
+      `Заказ #${order.id} · ${texts.orderStatusLabel[order.status]} · ${formatRub(order.totalRub)}`,
+    );
+    for (const item of order.items) {
+      parts.push(`• ${item.name} × ${item.quantity} — ${formatRub(item.totalRub)}`);
+    }
+    parts.push('');
+  }
+
+  parts.push(texts.billTotal(view.confirmedRub));
+  if (view.pendingCount > 0) {
+    parts.push(texts.billPending(view.pendingCount, view.pendingRub));
+  }
+  parts.push('', texts.myOrdersHint);
+  return parts.join('\n');
+}
+
 export function renderTables(rows: TableOverviewRow[], now: Date = new Date()): string {
   const parts = [texts.tablesTitle(moscowTime(now)), ''];
   for (const row of rows) {
@@ -203,6 +285,36 @@ export function renderSessionCard(card: SessionCard): string {
   }
   if (card.billStatus === 'payment_requested') {
     parts.push('', texts.billStatusRequested);
+  }
+  return parts.join('\n');
+}
+
+export function renderCall(call: CallView): string {
+  const parts = [texts.callTitle(call.tableNumber, call.callType), ''];
+  parts.push(`Создан: ${moscowTime(call.createdAt)}`);
+  if (call.acknowledgedAt && call.acknowledgedByName) {
+    parts.push(texts.callAccepted(call.acknowledgedByName, call.acknowledgedAt));
+  }
+  if (call.resolvedAt) {
+    parts.push(
+      call.resolvedByName
+        ? texts.callResolved(call.resolvedByName, call.resolvedAt)
+        : texts.callResolvedSystem(call.resolvedAt),
+    );
+  }
+  return parts.join('\n');
+}
+
+export function renderAudit(entries: AuditEntry[]): string {
+  const parts = [texts.auditTitle(entries.length), ''];
+  if (entries.length === 0) {
+    parts.push(texts.auditEmpty);
+    return parts.join('\n');
+  }
+  for (const entry of entries) {
+    const who = entry.actorName ?? 'система';
+    const entity = entry.entityId === null ? entry.entity : `${entry.entity}#${entry.entityId}`;
+    parts.push(`${moscowTime(entry.createdAt)} · ${entry.action} · ${entity} · ${who}`);
   }
   return parts.join('\n');
 }

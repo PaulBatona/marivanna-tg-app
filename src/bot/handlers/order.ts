@@ -2,13 +2,18 @@ import type { Bot } from 'grammy';
 import type { Logger } from 'pino';
 import type { Env } from '../../config/env';
 import { getCart } from '../../core/services/cartService';
-import { createOrderFromCart } from '../../core/services/orderService';
+import { createOrderFromCart, getSessionOrders } from '../../core/services/orderService';
 import type { Db } from '../../db/client';
 import type { AppContext } from '../context';
-import { changeTableKeyboard, checkoutKeyboard, emptyKeyboard } from '../keyboards/client';
+import {
+  changeTableKeyboard,
+  checkoutKeyboard,
+  emptyKeyboard,
+  tableKeyboard,
+} from '../keyboards/client';
 import { sendOrderCards } from '../notify';
 import { switchTable } from '../sessionSwitch';
-import { renderCheckout, texts } from '../texts';
+import { renderCheckout, renderMyOrders, texts } from '../texts';
 
 export function registerOrderHandlers(
   bot: Bot<AppContext>,
@@ -100,5 +105,17 @@ export function registerOrderHandlers(
     await ctx.editMessageText(message, { reply_markup: emptyKeyboard() });
 
     await sendOrderCards({ api: ctx.api, db, env, logger, order });
+  });
+
+  // Просмотр заказанного без запроса счёта и без уведомления персонала (D-21).
+  bot.hears(texts.ordersButton, async (ctx) => {
+    const session = ctx.appSession;
+    if (!session) {
+      await ctx.reply(texts.needTable, { reply_markup: tableKeyboard() });
+      return;
+    }
+
+    const view = await getSessionOrders(db, session.id);
+    await ctx.reply(renderMyOrders(session.tableNumber, view));
   });
 }

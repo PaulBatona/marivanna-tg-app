@@ -5,7 +5,9 @@ import type { Env } from '../config/env';
 import { DomainError } from '../core/errors';
 import type { Db } from '../db/client';
 import type { AppContext } from './context';
+import { registerAdminHandlers } from './handlers/admin';
 import { registerBillHandlers } from './handlers/bill';
+import { registerCallHandlers } from './handlers/call';
 import { registerCartHandlers } from './handlers/cart';
 import { registerMenuHandlers } from './handlers/menu';
 import { registerOrderHandlers } from './handlers/order';
@@ -64,6 +66,8 @@ export function createBot(env: Env, db: Db, logger: Logger): Bot<AppContext> {
   registerBillHandlers(bot, db, env, logger);
   registerServiceHandlers(bot, db, logger);
   registerTablesHandlers(bot, db, logger);
+  registerCallHandlers(bot, db, env, logger);
+  registerAdminHandlers(bot, db, logger);
 
   // Любой callback обязан получить answerCallbackQuery (ТЗ 7.1, 7.12).
   bot.on('callback_query:data', async (ctx) => {

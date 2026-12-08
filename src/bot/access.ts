@@ -3,6 +3,11 @@ import type { AppContext } from './context';
 
 const STAFF_ROLES = new Set(['waiter', 'admin']);
 
+/** Админ-команды (ТЗ 7.13) — только роль admin. */
+export function isAdmin(ctx: AppContext): boolean {
+  return ctx.appUser?.role === 'admin';
+}
+
 /** Действия персонала доступны официанту и админу (ТЗ 3.2). */
 export function isStaff(ctx: AppContext): boolean {
   const role = ctx.appUser?.role;

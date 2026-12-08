@@ -8,6 +8,9 @@ export function clientReplyKeyboard(): Keyboard {
   return new Keyboard()
     .text(texts.menuButton)
     .text(texts.cartButton)
+    .text(texts.ordersButton)
+    .text(texts.hookahCallButton)
+    .text(texts.waiterCallButton)
     .text(texts.billButton)
     .resized()
     .persistent();

@@ -13,6 +13,7 @@ import {
   menuItems,
   orders,
   sessionMembers,
+  staffCalls,
   tableSessions,
   users,
 } from '../src/db/schema';
@@ -141,6 +142,24 @@ describe.skipIf(!databaseUrl)('клиентские сценарии бота', 
         date: Math.floor(Date.now() / 1000),
         chat: { id: chatId, type: 'private', first_name: 'Тест' },
         from: { id: chatId, is_bot: false, first_name: 'Тест', username: 'tester' },
+        text,
+        entities: command.startsWith('/')
+          ? [{ type: 'bot_command', offset: 0, length: command.length }]
+          : undefined,
+      },
+    } as Update;
+  }
+
+  function adminMessageUpdate(text: string): Update {
+    updateId += 1;
+    const command = text.split(' ')[0] ?? text;
+    return {
+      update_id: updateId,
+      message: {
+        message_id: updateId,
+        date: Math.floor(Date.now() / 1000),
+        chat: { id: adminTelegramId, type: 'private', first_name: 'Админ' },
+        from: { id: adminTelegramId, is_bot: false, first_name: 'Админ', username: 'admin' },
         text,
         entities: command.startsWith('/')
           ? [{ type: 'bot_command', offset: 0, length: command.length }]
@@ -497,5 +516,152 @@ describe.skipIf(!databaseUrl)('клиентские сценарии бота', 
     const audit = await db.select().from(auditLog);
     expect(audit).toHaveLength(1);
     expect(audit[0]?.action).toBe('service_item_added');
+  });
+
+  it('вызов официанта: карточка персоналу, «Принял» и «Готово»', async () => {
+    await bot.handleUpdate(messageUpdate('/start t2'));
+    const staff = await makeStaff();
+    calls.length = 0;
+
+    await bot.handleUpdate(messageUpdate('🔔 Официант'));
+
+    const card = calls.find(
+      (call) =>
+        call.method === 'sendMessage' &&
+        Number(call.payload.chat_id) === staffChatId &&
+        String(call.payload.text).includes('вызов официанта'),
+    );
+    expect(card).toBeDefined();
+    const data = inlineData(card as ApiCall);
+    expect(data.some((value) => value.startsWith('ack:'))).toBe(true);
+    expect(data.some((value) => value.startsWith('res:'))).toBe(true);
+
+    calls.length = 0;
+    await bot.handleUpdate(messageUpdate('🔔 Официант'));
+    expect(lastCall('sendMessage')?.payload.text).toBe('Уже вызван — персонал в курсе');
+
+    const [call] = await db.select().from(staffCalls);
+    await bot.handleUpdate(staffCallbackUpdate(`ack:${call?.id ?? 0}`, staff.telegramId));
+    expect(lastCall('editMessageText')?.payload.text).toContain('Принял: Иван');
+
+    await bot.handleUpdate(staffCallbackUpdate(`res:${call?.id ?? 0}`, staff.telegramId));
+    expect(lastCall('editMessageText')?.payload.text).toContain('Готово: Иван');
+  });
+
+  it('инвайт выдаёт роль официанта, повторный код отклоняется', async () => {
+    calls.length = 0;
+    await bot.handleUpdate(adminMessageUpdate('/invite waiter 1h'));
+
+    const inviteMessage = calls
+      .filter((call) => call.method === 'sendMessage')
+      .map((call) => String(call.payload.text ?? ''))
+      .find((text) => text.includes('Инвайт для роли'));
+    expect(inviteMessage).toBeDefined();
+    const code = /\/staff (\S+)/.exec(inviteMessage ?? '')?.[1];
+    expect(code).toBeTruthy();
+
+    await bot.handleUpdate(staffMessageUpdate(`/staff ${code}`, staffTelegramId));
+    const [user] = await db.select().from(users).where(eq(users.telegramId, staffTelegramId));
+    expect(user?.role).toBe('waiter');
+
+    // handleUpdate пробрасывает DomainError наружу (bot.catch работает в polling).
+    await expect(
+      bot.handleUpdate(staffMessageUpdate(`/staff ${code}`, 777_000_999)),
+    ).rejects.toThrow('Приглашение уже использовано');
+  });
+
+  it('/price меняет цену, /stoplist скрывает позицию', async () => {
+    calls.length = 0;
+    await bot.handleUpdate(adminMessageUpdate(`/price ${teaId} 500`));
+    const [priced] = await db.select().from(menuItems).where(eq(menuItems.id, teaId));
+    expect(priced?.priceRub).toBe(500);
+
+    calls.length = 0;
+    await bot.handleUpdate(adminMessageUpdate('/stoplist'));
+    const categories = lastCall('sendMessage');
+    expect(categories?.payload.text).toContain('Стоп-лист');
+    expect(inlineData(categories as ApiCall)).toContain(`sl:${categoryId}`);
+
+    calls.length = 0;
+    await bot.handleUpdate(staffCallbackUpdate(`sl:${categoryId}`, adminTelegramId));
+    expect(lastCall('editMessageText')?.payload.text).toContain('Стоп-лист · Тест-категория');
+
+    await bot.handleUpdate(staffCallbackUpdate(`sti:${teaId}`, adminTelegramId));
+    const [hidden] = await db.select().from(menuItems).where(eq(menuItems.id, teaId));
+    expect(hidden?.isActive).toBe(false);
+
+    await bot.handleUpdate(staffCallbackUpdate(`sti:${teaId}`, adminTelegramId));
+    const [shown] = await db.select().from(menuItems).where(eq(menuItems.id, teaId));
+    expect(shown?.isActive).toBe(true);
+  });
+
+  it('/close закрывает стол и уведомляет гостя', async () => {
+    await bot.handleUpdate(messageUpdate('/start t3'));
+    calls.length = 0;
+
+    await bot.handleUpdate(adminMessageUpdate('/close 3'));
+
+    const [session] = await db.select().from(tableSessions);
+    expect(session?.status).toBe('closed');
+    expect(session?.closeReason).toBe('force');
+
+    const notice = calls.find(
+      (call) =>
+        call.method === 'sendMessage' &&
+        Number(call.payload.chat_id) === chatId &&
+        String(call.payload.text).includes('закрыт администратором'),
+    );
+    expect(notice).toBeDefined();
+  });
+
+  it('/audit показывает последние действия', async () => {
+    await bot.handleUpdate(adminMessageUpdate(`/price ${teaId} 450`));
+    calls.length = 0;
+
+    await bot.handleUpdate(adminMessageUpdate('/audit 5'));
+    expect(lastCall('sendMessage')?.payload.text).toContain('Аудит · последние 1');
+    expect(lastCall('sendMessage')?.payload.text).toContain('menu_item_price');
+  });
+
+  it('«Мой заказ» показывает детализацию без запроса счёта', async () => {
+    await bot.handleUpdate(messageUpdate('/start t1'));
+    await bot.handleUpdate(callbackUpdate(`a:${teaId}`));
+    await bot.handleUpdate(callbackUpdate('co'));
+    await bot.handleUpdate(callbackUpdate('cf'));
+
+    const [order] = await db.select().from(orders);
+    const staff = await makeStaff();
+    await bot.handleUpdate(staffCallbackUpdate(`oc:${order?.id ?? 0}`, staff.telegramId));
+
+    calls.length = 0;
+    await bot.handleUpdate(messageUpdate('📋 Мой заказ'));
+
+    const view = lastCall('sendMessage');
+    expect(view?.payload.text).toContain('📋 Мой заказ · Стол 1');
+    expect(view?.payload.text).toContain(`Заказ #${order?.id ?? 0} · подтверждён`);
+    expect(view?.payload.text).toContain('• Чай бот-тест × 1 —');
+    expect(view?.payload.text).toContain('Итого:');
+
+    // Персонал не уведомляется, счёт не запрашивается.
+    expect(calls.some((call) => Number(call.payload.chat_id) === staffChatId)).toBe(false);
+    const requested = await db
+      .select()
+      .from(bills)
+      .where(eq(bills.status, 'payment_requested'));
+    expect(requested).toHaveLength(0);
+  });
+
+  it('/qr присылает QR-код стола, без номера — подсказку', async () => {
+    calls.length = 0;
+    await bot.handleUpdate(adminMessageUpdate('/qr 3'));
+
+    const photo = lastCall('sendPhoto');
+    expect(photo).toBeDefined();
+    expect(String(photo?.payload.caption)).toContain('QR стола 3');
+    expect(String(photo?.payload.caption)).toContain('marivanna_test_bot?start=t3');
+
+    calls.length = 0;
+    await bot.handleUpdate(adminMessageUpdate('/qr 8'));
+    expect(lastCall('sendMessage')?.payload.text).toContain('/qr <номер стола');
   });
 });

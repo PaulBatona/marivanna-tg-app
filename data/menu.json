@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 4,
   "categories": [
     {
       "code": "hookah",
@@ -18,7 +18,8 @@
       "sort_order": 20,
       "items": [
         { "name": "Чай", "price_rub": 400 },
-        { "name": "Кофе", "price_rub": 250 }
+        { "name": "Кофе", "price_rub": 250 },
+        { "name": "Сладкая тарелка", "price_rub": 200 }
       ]
     },
     {
@@ -26,21 +27,20 @@
       "name": "Напитки",
       "sort_order": 30,
       "items": [
-        { "name": "Пиво светлое (0,5)", "price_rub": 350 },
-        { "name": "Пиво тёмное (0,5)", "price_rub": 380 },
-        { "name": "Пиво нефильтрованное (0,5)", "price_rub": 380 },
-        { "name": "Сидр (0,5)", "price_rub": 400 },
-        { "name": "Вино красное (бокал)", "price_rub": 450 },
-        { "name": "Вино белое (бокал)", "price_rub": 450 },
-        { "name": "Вино розовое (бокал)", "price_rub": 450 },
-        { "name": "Вино красное (бутылка)", "price_rub": 2500 },
-        { "name": "Вино белое (бутылка)", "price_rub": 2500 },
-        { "name": "Шампанское (бокал)", "price_rub": 500 },
-        { "name": "Шампанское (бутылка)", "price_rub": 3200 },
-        { "name": "Б/а коктейль «Мохито»", "price_rub": 450 },
-        { "name": "Б/а коктейль «Пина колада»", "price_rub": 450 },
-        { "name": "Б/а коктейль «Ягодный»", "price_rub": 450 },
-        { "name": "Лимонад", "price_rub": 250 }
+        { "name": "Голубая лагуна (б/а)", "price_rub": 400 },
+        { "name": "Апероль (б/а)", "price_rub": 400 },
+        { "name": "Пиво Bud", "price_rub": 240 },
+        { "name": "Пиво Hoegaarden", "price_rub": 240 },
+        { "name": "Пиво Kozel", "price_rub": 240 },
+        { "name": "Пиво Essa", "price_rub": 240 },
+        { "name": "Пиво Stella Artois", "price_rub": 260 },
+        { "name": "Пиво Sunny", "price_rub": 240 },
+        { "name": "Пиво Corona Extra", "price_rub": 260 },
+        { "name": "Шампанское «Bosca»", "price_rub": 900 },
+        { "name": "Шампанское «Santo Stefano»", "price_rub": 900 },
+        { "name": "Вино грузинское", "price_rub": 1000 },
+        { "name": "Голубая лагуна (алк.)", "price_rub": 450 },
+        { "name": "Апероль (алк.)", "price_rub": 450 }
       ]
     },
     {
@@ -50,8 +50,7 @@
       "items": [
         { "name": "Чипсы", "price_rub": 200 },
         { "name": "Орешки", "price_rub": 150 },
-        { "name": "Гренки", "price_rub": 150 },
-        { "name": "Сладкая тарелка", "price_rub": 500 }
+        { "name": "Гренки", "price_rub": 150 }
       ]
     },
     {
@@ -59,19 +58,21 @@
       "name": "Дополнительно",
       "sort_order": 50,
       "items": [
-        { "name": "Пробковый сбор (вино)", "price_rub": 0, "is_active": false },
-        { "name": "Пробковый сбор (шампанское)", "price_rub": 0, "is_active": false },
-        { "name": "Пробковый сбор (крепкий алкоголь)", "price_rub": 0, "is_active": false },
-        { "name": "Пробковый сбор (пиво)", "price_rub": 0, "is_active": false },
-        { "name": "Пробковый сбор (торт)", "price_rub": 0, "is_active": false },
-        { "name": "Пробковый сбор (прочее)", "price_rub": 0, "is_active": false }
+        { "name": "Лёд", "price_rub": 100 },
+        { "name": "PS5 (час)", "price_rub": 300 }
       ]
     },
     {
       "code": "corkage",
       "name": "Пробковый сбор",
       "sort_order": 60,
-      "items": [{ "name": "Пробковый сбор", "price_rub": 0, "is_active": false }]
+      "items": [
+        { "name": "Безалкогольные напитки", "price_rub": 100, "is_visible_to_client": false },
+        { "name": "Пиво", "price_rub": 150, "is_visible_to_client": false },
+        { "name": "Вино, шампанское, мартини", "price_rub": 400, "is_visible_to_client": false },
+        { "name": "Крепкий алкоголь 0.5 л", "price_rub": 600, "is_visible_to_client": false },
+        { "name": "Крепкий алкоголь 0.7 л", "price_rub": 850, "is_visible_to_client": false }
+      ]
     },
     {
       "code": "ps5",

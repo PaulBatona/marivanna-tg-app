@@ -107,6 +107,45 @@ export async function getServiceItems(db: Db): Promise<ServiceItemView[]> {
     .orderBy(menuItems.sortOrder, menuItems.name);
 }
 
+export type AdminItemView = {
+  id: number;
+  name: string;
+  priceRub: number;
+  priceType: 'fixed' | 'manual';
+  isActive: boolean;
+  kind: 'regular' | 'hookah' | 'service';
+};
+
+/** Стоп-лист админа (7.13): все активные категории и все их позиции, включая скрытые. */
+export async function getAdminCategories(db: Db): Promise<CategoryView[]> {
+  return db
+    .select({
+      id: menuCategories.id,
+      name: menuCategories.name,
+      itemsCount: sql<number>`count(${menuItems.id})::int`,
+    })
+    .from(menuCategories)
+    .innerJoin(menuItems, eq(menuItems.categoryId, menuCategories.id))
+    .where(eq(menuCategories.isActive, true))
+    .groupBy(menuCategories.id, menuCategories.name, menuCategories.sortOrder)
+    .orderBy(menuCategories.sortOrder, menuCategories.name);
+}
+
+export async function getAdminItems(db: Db, categoryId: number): Promise<AdminItemView[]> {
+  return db
+    .select({
+      id: menuItems.id,
+      name: menuItems.name,
+      priceRub: menuItems.priceRub,
+      priceType: menuItems.priceType,
+      isActive: menuItems.isActive,
+      kind: menuItems.kind,
+    })
+    .from(menuItems)
+    .where(eq(menuItems.categoryId, categoryId))
+    .orderBy(menuItems.sortOrder, menuItems.name);
+}
+
 /** Активные позиции категории без служебных (их добавляют через 7.9). */
 export async function getActiveItems(db: Db, categoryId: number): Promise<ItemView[]> {
   return db

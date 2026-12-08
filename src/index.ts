@@ -5,6 +5,7 @@ import { loadEnv } from './config/env';
 import { createDb } from './db/client';
 import { createAppServer } from './http/server';
 import type { WebhookHandler } from './http/server';
+import { runCleanup } from './jobs/cleanup';
 
 const env = loadEnv();
 const logger = pino({ level: env.LOG_LEVEL });
@@ -33,6 +34,25 @@ server.listen(env.PORT, '0.0.0.0', () => {
   logger.info({ port: env.PORT, tz: env.TZ, mode: env.BOT_MODE }, 'Сервис запущен: GET /health');
 });
 
+/** Ночной джоб (ТЗ 4.1): проверка раз в час, закрывает сессии старше 12 часов. */
+const CLEANUP_INTERVAL_MS = 60 * 60_000;
+
+async function cleanupTick(): Promise<void> {
+  try {
+    const result = await runCleanup(db);
+    if (result.closedSessions > 0 || result.resolvedCalls > 0) {
+      logger.info(result, 'Ночной джоб: закрыты сессии и вызовы');
+    }
+  } catch (error) {
+    logger.error({ err: error }, 'Ночной джоб завершился ошибкой');
+  }
+}
+
+const cleanupTimer = setInterval(() => {
+  void cleanupTick();
+}, CLEANUP_INTERVAL_MS);
+void cleanupTick();
+
 if (env.BOT_MODE === 'webhook') {
   await bot.api.setWebhook(env.WEBHOOK_URL ?? '', { secret_token: env.WEBHOOK_SECRET });
   logger.info({ path: webhookPath }, 'Webhook установлен');
@@ -50,6 +70,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
   }
   shuttingDown = true;
   logger.info({ signal }, 'Остановка сервиса');
+  clearInterval(cleanupTimer);
 
   try {
     await bot.stop();

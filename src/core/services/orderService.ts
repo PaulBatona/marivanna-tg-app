@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client';
 import {
   auditLog,
@@ -94,6 +94,44 @@ async function getOrder(exec: Db, orderId: number): Promise<OrderView | null> {
 
 export async function getOrderView(db: Db, orderId: number): Promise<OrderView | null> {
   return getOrder(db, orderId);
+}
+
+export type SessionOrdersView = {
+  orders: OrderView[];
+  confirmedRub: number;
+  pendingCount: number;
+  pendingRub: number;
+};
+
+/** Заказы сессии для клиента: отменённые не показываем (ТЗ 7.6, D-21). */
+export async function getSessionOrders(db: Db, sessionId: number): Promise<SessionOrdersView> {
+  const rows = await db
+    .select({ id: orders.id })
+    .from(orders)
+    .where(and(eq(orders.sessionId, sessionId), ne(orders.status, 'cancelled')))
+    .orderBy(orders.id);
+
+  const views: OrderView[] = [];
+  for (const row of rows) {
+    const view = await getOrder(db, row.id);
+    if (view) {
+      views.push(view);
+    }
+  }
+
+  let confirmedRub = 0;
+  let pendingRub = 0;
+  let pendingCount = 0;
+  for (const view of views) {
+    if (view.status === 'confirmed') {
+      confirmedRub += view.totalRub;
+    } else if (view.status === 'pending') {
+      pendingRub += view.totalRub;
+      pendingCount += 1;
+    }
+  }
+
+  return { orders: views, confirmedRub, pendingCount, pendingRub };
 }
 
 async function recalcOrderTotal(exec: Db, orderId: number): Promise<number> {
