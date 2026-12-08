@@ -23,6 +23,6 @@ export function stoplistItemsKeyboard(items: AdminItemView[]): InlineKeyboard {
     const price = item.priceType === 'manual' ? 'ручная' : formatRub(item.priceRub);
     keyboard.text(`${mark} ${item.name} · ${price}`, `sti:${item.id}`).row();
   }
-  keyboard.text(texts.tablesBack, 'slb');
+  keyboard.text(texts.backButton, 'slb');
   return keyboard;
 }

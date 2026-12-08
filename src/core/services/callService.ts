@@ -47,10 +47,6 @@ async function loadCall(exec: Db, callId: number): Promise<CallView | null> {
   return row ?? null;
 }
 
-export async function getCallView(db: Db, callId: number): Promise<CallView | null> {
-  return loadCall(db, callId);
-}
-
 /**
  * Вызов официанта/кальянщика (ТЗ 7.7). Уникальный индекс
  * `one_pending_call_per_type` превращает повторные нажатия в один вызов.

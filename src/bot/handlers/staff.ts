@@ -25,14 +25,10 @@ import { notifySessionMembers } from '../notify';
 import { refreshTablesView } from '../tablesView';
 import { renderEditOrder, renderOrderCard, texts } from '../texts';
 
-function deny(ctx: AppContext, logger: Logger): Promise<void> {
-  return denyStaff(ctx, logger);
-}
-
 export function registerStaffHandlers(bot: Bot<AppContext>, db: Db, logger: Logger): void {
   bot.callbackQuery(/^oc:(\d+)$/, async (ctx) => {
     if (!isStaff(ctx)) {
-      return deny(ctx, logger);
+      return denyStaff(ctx, logger);
     }
     const staff = ctx.appUser;
     const orderId = Number(ctx.match?.[1]);
@@ -63,7 +59,7 @@ export function registerStaffHandlers(bot: Bot<AppContext>, db: Db, logger: Logg
 
   bot.callbackQuery(/^or:(\d+)$/, async (ctx) => {
     if (!isStaff(ctx)) {
-      return deny(ctx, logger);
+      return denyStaff(ctx, logger);
     }
     const orderId = Number(ctx.match?.[1]);
     if (!Number.isInteger(orderId)) {
@@ -86,7 +82,7 @@ export function registerStaffHandlers(bot: Bot<AppContext>, db: Db, logger: Logg
 
   bot.callbackQuery(/^orr:(\d+):(stock|guest)$/, async (ctx) => {
     if (!isStaff(ctx)) {
-      return deny(ctx, logger);
+      return denyStaff(ctx, logger);
     }
     const staff = ctx.appUser;
     const orderId = Number(ctx.match?.[1]);
@@ -118,7 +114,7 @@ export function registerStaffHandlers(bot: Bot<AppContext>, db: Db, logger: Logg
 
   bot.callbackQuery(/^orm:(\d+)$/, async (ctx) => {
     if (!isStaff(ctx)) {
-      return deny(ctx, logger);
+      return denyStaff(ctx, logger);
     }
     const orderId = Number(ctx.match?.[1]);
     if (!Number.isInteger(orderId)) {
@@ -138,7 +134,7 @@ export function registerStaffHandlers(bot: Bot<AppContext>, db: Db, logger: Logg
 
   bot.callbackQuery(/^oe:(\d+)$/, async (ctx) => {
     if (!isStaff(ctx)) {
-      return deny(ctx, logger);
+      return denyStaff(ctx, logger);
     }
     const orderId = Number(ctx.match?.[1]);
     if (!Number.isInteger(orderId)) {
@@ -161,7 +157,7 @@ export function registerStaffHandlers(bot: Bot<AppContext>, db: Db, logger: Logg
 
   bot.callbackQuery(/^ox:(\d+)$/, async (ctx) => {
     if (!isStaff(ctx)) {
-      return deny(ctx, logger);
+      return denyStaff(ctx, logger);
     }
     const staff = ctx.appUser;
     const orderItemId = Number(ctx.match?.[1]);
@@ -198,7 +194,7 @@ export function registerStaffHandlers(bot: Bot<AppContext>, db: Db, logger: Logg
 
   bot.callbackQuery(/^oa:(\d+)$/, async (ctx) => {
     if (!isStaff(ctx)) {
-      return deny(ctx, logger);
+      return denyStaff(ctx, logger);
     }
     const orderId = Number(ctx.match?.[1]);
     if (!Number.isInteger(orderId)) {
@@ -215,7 +211,7 @@ export function registerStaffHandlers(bot: Bot<AppContext>, db: Db, logger: Logg
 
   bot.callbackQuery(/^oca:(\d+):(\d+)$/, async (ctx) => {
     if (!isStaff(ctx)) {
-      return deny(ctx, logger);
+      return denyStaff(ctx, logger);
     }
     const orderId = Number(ctx.match?.[1]);
     const categoryId = Number(ctx.match?.[2]);
@@ -233,7 +229,7 @@ export function registerStaffHandlers(bot: Bot<AppContext>, db: Db, logger: Logg
 
   bot.callbackQuery(/^oai:(\d+):(\d+)$/, async (ctx) => {
     if (!isStaff(ctx)) {
-      return deny(ctx, logger);
+      return denyStaff(ctx, logger);
     }
     const staff = ctx.appUser;
     const orderId = Number(ctx.match?.[1]);

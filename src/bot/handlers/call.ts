@@ -6,6 +6,7 @@ import { acknowledgeCall, createCall, resolveCall } from '../../core/services/ca
 import type { Db } from '../../db/client';
 import { denyStaff, isStaff } from '../access';
 import type { AppContext } from '../context';
+import { tableKeyboard } from '../keyboards/client';
 import { callKeyboard } from '../keyboards/staff';
 import { parseChatId } from '../notify';
 import { renderCall, texts } from '../texts';
@@ -24,7 +25,7 @@ async function requestCall(
   }
   const session = ctx.appSession;
   if (!session) {
-    await ctx.reply(texts.needTable);
+    await ctx.reply(texts.needTable, { reply_markup: tableKeyboard() });
     return;
   }
 
