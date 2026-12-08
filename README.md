@@ -17,7 +17,7 @@ Telegram-бот кальянной Marivanna (7 столов): гость смо
 
 ```bash
 bun install
-cp .env.example .env      # заполнить BOT_TOKEN, DATABASE_URL, ADMIN_TELEGRAM_IDS
+cp .env.example .env      # BOT_TOKEN, DATABASE_URL, ADMIN_TELEGRAM_IDS и BOT_MODE=polling
 bun run db:migrate        # миграции 0000–0002
 bun run seed              # каталог из data/menu.json: 33 позиции
 bun run dev               # polling
@@ -122,6 +122,8 @@ bun run backup
 # Бэкап: ./backups/marivanna-2026-12-08_04-00-00.dump (хранение 14 дней)
 ```
 
+`BACKUP_DIR` и `RETENTION_DAYS` читаются из окружения: без них дампы пишутся в `./backups` и хранятся 14 дней.
+
 Восстановление в чистую базу:
 
 ```bash
@@ -138,7 +140,7 @@ pg_restore --no-owner --no-privileges \
 0 4 * * * cd /srv/marivanna-bot && /usr/local/bin/bun run backup >> /var/log/marivanna-backup.log 2>&1
 ```
 
-`bun run` подхватывает `.env` из каталога проекта. Если вызывать `bash scripts/backup.sh` напрямую, `DATABASE_URL` (и при необходимости `BACKUP_DIR`) нужно экспортировать в crontab или в обёртке.
+В cron нужен **абсолютный** путь к `bun`: узнать его командой `command -v bun` — для установки через `curl` это обычно `~/.bun/bin/bun`, в образе `oven/bun` — `/usr/local/bin/bun`. `bun run` подхватывает `.env` из каталога проекта. Если вызывать `bash scripts/backup.sh` напрямую, `DATABASE_URL` (и при необходимости `BACKUP_DIR`) нужно экспортировать в crontab или в обёртке.
 
 ### Cron при запуске в Docker
 
@@ -174,7 +176,7 @@ bun run db:migrate
 bun run test
 ```
 
-Покрыты деньги и парсинг, сессии и корзина, заказы и счёт, служебные позиции, вызовы, инвайты и роли, стоп-лист и цены, ночной джоб, бэкап-инварианты, плюс ботовые сценарии и все критерии приёмки AC-01…AC-19.
+Покрыты деньги и парсинг, сессии и корзина, заказы и счёт, служебные позиции, вызовы, инвайты и роли, стоп-лист и цены, ночной джоб, `/health`, плюс ботовые сценарии и все критерии приёмки AC-01…AC-19.
 
 ## Роли и команды
 
@@ -182,7 +184,7 @@ bun run test
 |---|---|---|
 | `client` | по умолчанию | меню, общая корзина стола, заказ, вызовы, «Мой заказ», счёт |
 | `waiter` | `/invite waiter 24h` → `/staff <код>` | заказы, служебные позиции, `/tables`, закрытие счёта |
-| `hookah_master` | `/invite hookah_master 24h` → `/staff <код>` | карточки кальянов в общем чате |
+| `hookah_master` | `/invite hookah_master 24h` → `/staff <код>` | карточки кальянов в общем чате; команд у роли нет (карточки видит вся группа) |
 | `admin` | `ADMIN_TELEGRAM_IDS` или инвайт | всё выше + роли, стоп-лист, цены, `/close`, `/audit`, `/qr` |
 
 | Команда | Кто | Действие |
@@ -197,7 +199,7 @@ bun run test
 | `/close <стол>` | админ | принудительно закрыть стол |
 | `/audit [N]` | админ | последние записи аудита |
 | `/qr <стол>` | админ | PNG QR-кода со ссылкой `?start=tN` для печати |
-| `/cancel` | персонал | выйти из многошагового ввода |
+| `/cancel` | у кого есть незаконченный ввод | выйти из многошагового ввода (сумма боя посуды, часы PS5) |
 
 ## Структура
 
