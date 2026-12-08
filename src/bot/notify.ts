@@ -7,7 +7,7 @@ import type { OrderView } from '../core/services/orderService';
 import type { Db } from '../db/client';
 import { sessionMembers, users } from '../db/schema';
 import { orderCardKeyboard } from './keyboards/staff';
-import { renderHookahCard, renderOrderCard } from './texts';
+import { renderOrderCard } from './texts';
 
 export function parseChatId(value: string | undefined): number | null {
   if (!value) {
@@ -48,19 +48,8 @@ export async function sendOrderCards(options: {
     }
   }
 
-  // Чат у официантов и кальянщиков один (STAFF_CHAT_ID): отдельная карточка
-  // кальянщику уходит в тот же чат, без второго сообщения официанту.
-  const hookahItems = order.items.filter((item) => item.kind === 'hookah');
-  if (hookahItems.length > 0 && staffChatId !== null) {
-    try {
-      await api.sendMessage(staffChatId, renderHookahCard(order));
-    } catch (error) {
-      logger.error(
-        { err: error, orderId: order.id },
-        'Не удалось отправить карточку кальянщику',
-      );
-    }
-  }
+  // Отдельная карточка кальянщику не отправляется: кальянщик видит ту же
+  // карточку заказа в общем чате персонала (D-19, один чат на всех).
 }
 
 /** Уведомляет гостей, которые сейчас за столом (D-12). */

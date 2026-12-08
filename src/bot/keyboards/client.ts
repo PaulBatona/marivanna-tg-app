@@ -51,10 +51,19 @@ export function itemsKeyboard(items: ItemView[]): InlineKeyboard {
   return keyboard;
 }
 
+/** Название в кнопке: длинные позиции не должны растягивать строку. */
+function shortName(name: string, limit = 20): string {
+  return name.length <= limit ? name : `${name.slice(0, limit - 1).trimEnd()}…`;
+}
+
 export function cartKeyboard(cart: Cart): InlineKeyboard {
   const keyboard = new InlineKeyboard();
   for (const line of cart.lines) {
-    keyboard.text('➖', `q:${line.itemId}:m`).text('➕', `q:${line.itemId}:p`).row();
+    // Подпись у «➖» — чтобы после любых нажатий было видно, к какой строке кнопка.
+    keyboard
+      .text(`➖ ${shortName(line.name)} ×${line.quantity}`, `q:${line.itemId}:m`)
+      .text('➕', `q:${line.itemId}:p`)
+      .row();
   }
   if (cart.lines.length > 0) {
     keyboard.text('🧹 Очистить', 'cx').row();

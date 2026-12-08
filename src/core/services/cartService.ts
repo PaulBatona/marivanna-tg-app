@@ -33,7 +33,9 @@ export async function getCart(db: Db, sessionId: number): Promise<Cart> {
     .from(carts)
     .innerJoin(menuItems, eq(carts.menuItemId, menuItems.id))
     .where(eq(carts.sessionId, sessionId))
-    .orderBy(carts.updatedAt, menuItems.name);
+    // Стабильный порядок добавления: строки корзины не должны перескакивать,
+    // иначе кнопки ➖/➕ под списком меняют адресата после каждого нажатия.
+    .orderBy(carts.id);
 
   const lines = rows.map((row) => ({
     ...row,

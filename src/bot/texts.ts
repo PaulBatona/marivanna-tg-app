@@ -245,7 +245,11 @@ export function renderMyOrders(tableNumber: number, view: SessionOrdersView): st
     parts.push('');
   }
 
-  parts.push(texts.billTotal(view.confirmedRub));
+  // «Итого» — только сумма подтверждённого: пока персонал не подтвердил заказ,
+  // «Итого: 0 ₽» рядом с позициями на 2 250 ₽ только путает (ожидание идёт ниже).
+  if (view.confirmedRub > 0) {
+    parts.push(texts.billTotal(view.confirmedRub));
+  }
   if (view.pendingCount > 0) {
     parts.push(texts.billPending(view.pendingCount, view.pendingRub));
   }

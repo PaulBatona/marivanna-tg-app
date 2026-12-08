@@ -78,7 +78,12 @@ export function createBot(env: Env, db: Db, logger: Logger): Bot<AppContext> {
     }
   });
 
+  // Подсказку отправляем только в личке: в группе персонала переписка не должна
+  // вызывать автоответы бота.
   bot.on('message:text', async (ctx) => {
+    if (ctx.chat.type !== 'private') {
+      return;
+    }
     await ctx.reply(texts.hint, { reply_markup: clientReplyKeyboard() });
   });
 
