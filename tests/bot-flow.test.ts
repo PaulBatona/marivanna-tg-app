@@ -16,6 +16,7 @@ import {
   staffCalls,
   tableSessions,
   users,
+  userStates,
 } from '../src/db/schema';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -48,7 +49,7 @@ describe.skipIf(!databaseUrl)('клиентские сценарии бота', 
   let serviceItemId = 0;
   let updateId = 1;
 
-  bot.api.config.use((_prev, method, payload) => {
+  const apiStub: Parameters<typeof bot.api.config.use>[0] = (_prev, method, payload) => {
     calls.push({ method, payload: payload as Record<string, unknown> });
 
     if (method === 'getMe') {
@@ -79,7 +80,15 @@ describe.skipIf(!databaseUrl)('клиентские сценарии бота', 
     }
 
     return Promise.resolve({ ok: true, result: true } as never);
-  });
+  };
+  bot.api.config.use(apiStub);
+
+  /** Новый инстанс бота на той же БД — имитация перезапуска посреди ввода. */
+  function restartedBot() {
+    const next = createBot(env, db, logger);
+    next.api.config.use(apiStub);
+    return next;
+  }
 
   beforeAll(async () => {
     await bot.init();
@@ -663,5 +672,48 @@ describe.skipIf(!databaseUrl)('клиентские сценарии бота', 
     calls.length = 0;
     await bot.handleUpdate(adminMessageUpdate('/qr 8'));
     expect(lastCall('sendMessage')?.payload.text).toContain('/qr <номер стола');
+  });
+
+  it('AC-10: гость не может подтвердить заказ кнопкой персонала', async () => {
+    await bot.handleUpdate(messageUpdate('/start t3'));
+    await bot.handleUpdate(callbackUpdate(`a:${teaId}`));
+    await bot.handleUpdate(callbackUpdate('co'));
+    await bot.handleUpdate(callbackUpdate('cf'));
+
+    const [order] = await db.select().from(orders);
+    calls.length = 0;
+
+    await bot.handleUpdate(callbackUpdate(`oc:${order?.id ?? 0}`));
+
+    const [unchanged] = await db.select().from(orders);
+    expect(unchanged?.status).toBe('pending');
+    expect(await db.select().from(bills)).toHaveLength(0);
+    expect(calls.some((call) => Number(call.payload.chat_id) === staffChatId)).toBe(false);
+    expect(calls.some((call) => call.method === 'answerCallbackQuery')).toBe(true);
+  });
+
+  it('AC-13: перезапуск бота посреди ввода суммы не теряет черновик', async () => {
+    await bot.handleUpdate(messageUpdate('/start t7'));
+    const [session] = await db.select().from(tableSessions);
+    const staff = await makeStaff();
+
+    await bot.handleUpdate(staffCallbackUpdate(`sp:${session?.id ?? 0}`, staff.telegramId));
+    await bot.handleUpdate(
+      staffCallbackUpdate(`spi:${session?.id ?? 0}:${serviceItemId}`, staff.telegramId),
+    );
+    expect(lastCall('editMessageText')?.payload.text).toContain('введите сумму');
+
+    const states = await db.select().from(userStates);
+    expect(states[0]?.state).toBe('awaiting_manual_price');
+
+    const restarted = restartedBot();
+    await restarted.init();
+    calls.length = 0;
+
+    await restarted.handleUpdate(staffMessageUpdate('1200', staff.telegramId));
+
+    const confirm = lastCall('sendMessage');
+    expect(confirm?.payload.text).toContain('Бой бот-тест —');
+    expect(inlineData(confirm as ApiCall)).toContain('spc');
   });
 });

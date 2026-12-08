@@ -13,6 +13,7 @@ import {
   removeOrderItem,
 } from '../src/core/services/orderService';
 import { getBillSummary, payBill, requestBill } from '../src/core/services/billService';
+import { getVisibleCategories, getVisibleItems } from '../src/core/services/menuService';
 import {
   acknowledgeCall,
   createCall,
@@ -413,6 +414,77 @@ describe.skipIf(!databaseUrl)('сессии стола и корзина (Postgr
     await payBill(db, summary.billId, guest.id);
 
     await expect(confirmOrder(db, second.order.id, guest.id)).rejects.toBeInstanceOf(DomainError);
+  });
+
+  it('AC-02: после оплаты новый гость получает новую сессию без старых позиций', async () => {
+    const guest = await makeUser();
+    const { session } = await joinTable(db, guest.id, 6);
+    await addItem(db, session.id, guest.id, teaId);
+    const first = await createOrderFromCart(db, session.id, guest.id);
+    await confirmOrder(db, first.order.id, guest.id);
+
+    const { summary } = await requestBill(db, session.id, guest.id);
+    if (summary.billId === null) {
+      throw new Error('счёт не создан');
+    }
+    await payBill(db, summary.billId, guest.id);
+
+    const nextGuest = await makeUser();
+    const next = await joinTable(db, nextGuest.id, 6);
+    expect(next.session.id).not.toBe(session.id);
+
+    const fresh = await getBillSummary(db, next.session.id);
+    expect(fresh.totalRub).toBe(0);
+    expect(fresh.pendingCount).toBe(0);
+    expect(fresh.lines).toHaveLength(0);
+  });
+
+  it('AC-03: клиенту не видны служебные и скрытые позиции', async () => {
+    const hiddenName = `Скрытая ${runId}`;
+    const [hidden] = await db
+      .insert(menuItems)
+      .values({
+        categoryId,
+        name: hiddenName,
+        priceRub: 100,
+        sortOrder: 5,
+        isVisibleToClient: false,
+      })
+      .returning({ id: menuItems.id });
+
+    const names = (await getVisibleItems(db, categoryId)).map((item) => item.name);
+    expect(names).toContain('Чай тест');
+    expect(names).not.toContain('Бой тест');
+    expect(names).not.toContain('PS5 тест (час)');
+    expect(names).not.toContain(hiddenName);
+
+    const categories = await getVisibleCategories(db);
+    expect(categories.find((category) => category.id === categoryId)?.itemsCount).toBe(
+      names.length,
+    );
+
+    if (hidden) {
+      await db.delete(menuItems).where(eq(menuItems.id, hidden.id));
+    }
+  });
+
+  it('AC-08: счёт считает только подтверждённое, ожидающее — отдельной строкой', async () => {
+    const guest = await makeUser();
+    const { session } = await joinTable(db, guest.id, 2);
+
+    await addItem(db, session.id, guest.id, teaId);
+    const confirmed = await createOrderFromCart(db, session.id, guest.id);
+    await confirmOrder(db, confirmed.order.id, guest.id);
+
+    await addItem(db, session.id, guest.id, hookahId);
+    await createOrderFromCart(db, session.id, guest.id);
+
+    const summary = await getBillSummary(db, session.id);
+    expect(summary.totalRub).toBe(400);
+    expect(summary.lines).toHaveLength(1);
+    expect(summary.lines[0]).toMatchObject({ name: 'Чай тест', quantity: 1, totalRub: 400 });
+    expect(summary.pendingCount).toBe(1);
+    expect(summary.pendingRub).toBe(1450);
   });
 
   it('бой посуды создаёт подтверждённый служебный заказ и попадает в счёт', async () => {
